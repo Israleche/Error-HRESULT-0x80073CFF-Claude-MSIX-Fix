@@ -7,6 +7,38 @@ MSIX package on Windows 11: the raw `AddPackage` failure (`0x80073CFF`) and the 
 installer dialog that reports the same condition earlier as an organization policy block.
 Both are caused by the same registry value, described below.
 
+**Search terms covered:** `0x80073CFF`, `AddPackage failed`, `ERROR_INSTALL_POLICY_FAILURE`,
+"you need a developer license or a sideloading-enabled system", "trusted app installs are turned
+off by Group Policy", "policy blocks apps from outside the Microsoft Store", `AllowAllTrustedApps`,
+`Sideloading off by policy`, Claude Setup, MSIX, Intune / MDM.
+
+### Does this describe your problem?
+
+| What you see | Where |
+|---|---|
+| `Installation failed: AddPackage failed: AddPackage failed with HRESULT 0x80073CFF` | installer log / PowerShell |
+| "To install this app, you need a developer license or a sideloading-enabled system" | `Add-AppxPackage` output |
+| "Your organization's Windows policy blocks apps from outside the Microsoft Store" | Claude Setup dialog (English) |
+| "La política de Windows de la organización bloquea las apps que no provienen de Microsoft Store" | Claude Setup dialog (Spanish) |
+| `Sideloading off by policy: true` | `%TEMP%\ClaudeSetup.log` |
+
+If any of these match, it is one registry value and the fix is below.
+
+## ⚡ One-click fix
+
+1. Download [`Fix-Claude-0x80073CFF.bat`](Fix-Claude-0x80073CFF.bat) (or clone the repo).
+2. Double-click it. It requests administrator rights, sets the two policy values, refreshes the
+   machine policy, restarts the AppX services and prints the result.
+3. Run `Claude Setup.exe` again from https://claude.ai/download.
+
+`ClaudeSetup.log` should then continue past the check:
+
+```
+Sideloading off by policy: false
+User can elevate - installing MSIX directly
+MSIX package installed successfully
+```
+
 ---
 
 ## 📋 Error Description
@@ -73,6 +105,8 @@ Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock
 ```
 
 Sideloading is blocked only when the value exists under `Policies\Microsoft\Windows\Appx` and is 0.
+`0x1` (enabled) and `0xffff` (not configured) both allow it — `gpupdate` may rewrite `1` as `0xffff`,
+which is still fine.
 
 ### Fix (local, Administrator)
 
@@ -269,9 +303,13 @@ If you're on Build 26200 or later Insider builds, consider:
 
 ## 🔗 References
 
+- [Microsoft Learn: Troubleshooting packaging, deployment and query of Windows apps](https://learn.microsoft.com/windows/win32/appxpkg/troubleshooting) — `0x80073CFF` = `ERROR_INSTALL_POLICY_FAILURE`
+- [Microsoft Learn: ApplicationManagement policy CSP (AllowAllTrustedApps)](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-applicationmanagement)
 - [Microsoft Docs: Enable your device for development](https://docs.microsoft.com/en-us/windows/apps/get-started/enable-your-device-for-development)
 - [Microsoft Docs: Sideloading](https://docs.microsoft.com/en-us/windows/msix/sideload-apps)
+- [Anthropic: Claude Desktop installation and setup](https://claude.com/docs/third-party/claude-desktop/installation) — "If provisioning the .msix package fails with error 0x80073CFF, check this policy"
 - [Claude Desktop Download](https://claude.ai/download)
+- [Claude Desktop on the Microsoft Store](https://apps.microsoft.com/detail/9p6k58ths811)
 
 ---
 
