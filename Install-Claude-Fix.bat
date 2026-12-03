@@ -8,7 +8,7 @@ echo NOTE: You must run this as Administrator!
 echo.
 pause
 
-powershell -ExecutionPolicy Bypass -File "%~dp0scripts\Install-Claude.ps1" -MSIXPath "C:\Users\Isra\Downloads\Claude.msix"
+powershell -ExecutionPolicy Bypass -File "%~dp0scripts\Install-Claude.ps1" -MSIXPath "%USERPROFILE%\Downloads\Claude.msix"
 
 echo.
 pause

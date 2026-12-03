@@ -1,8 +1,11 @@
 # Claude Desktop MSIX Installation Error Fix
 
-## Error: HRESULT 0x80073CFF
+## Errors: HRESULT 0x80073CFF and "Windows policy blocks apps from outside the Microsoft Store"
 
-This repository contains the solution for the Claude Desktop installation error on Windows 11 Insider Preview Build 26200.
+This repository contains the solution for the two ways Windows blocks the Claude Desktop
+MSIX package on Windows 11: the raw `AddPackage` failure (`0x80073CFF`) and the newer
+installer dialog that reports the same condition earlier as an organization policy block.
+Both are caused by the same registry value, described below.
 
 ---
 
@@ -18,6 +21,89 @@ Installation failed: AddPackage failed: AddPackage failed with HRESULT 0x80073CF
 - Windows 11 Professional
 - Build: 10.0.26200 (Insider Preview)
 - Installation Method: MSIX package
+
+---
+
+## 🚫 Variant: "Your organization's Windows policy blocks apps from outside the Microsoft Store"
+
+On managed machines (MDM/Intune enrollment, school or work account) recent installer builds
+stop before downloading anything and show this dialog instead of the raw HRESULT:
+
+> Claude can't be installed on this computer. Your organization's Windows policy blocks apps
+> from outside the Microsoft Store.
+> Contact your IT administrator. Deployment guide: https://support.claude.com/articles/12622703
+
+In Spanish (es-MX): *"No se puede instalar Claude en esta computadora. La política de Windows
+de la organización bloquea las apps que no provienen de Microsoft Store."*
+
+`%TEMP%\ClaudeSetup.log` then contains:
+
+```
+Sideloading values set by Group Policy: map[AllowAllTrustedApps:0 AllowDevelopmentWithoutDevLicense:0]; in AppModelUnlock: map[AllowAllTrustedApps:1 AllowDevelopmentWithoutDevLicense:1]
+Sideloading enabled in AppModelUnlock: true (from Windows build 26100 on, false alone does not stop Claude Setup)
+Sideloading off by policy: true
+Prerequisite check failed: trusted app installs are turned off by Group Policy
+ERROR dialog: Claude can't be installed on this computer. Your organization's Windows policy blocks apps from outside the Microsoft Store.
+```
+
+### Cause
+
+`HKLM\SOFTWARE\Policies\Microsoft\Windows\Appx\AllowAllTrustedApps = 0`.
+
+That value is the policy **ApplicationManagement/AllowAllTrustedApps** ("Allow all trusted apps
+to install") and it **takes precedence over Developer Mode** in `AppModelUnlock`. While it is 0,
+the AppX deployment stack only accepts packages signed by Microsoft (Store) and `AddPackage`
+returns `ERROR_INSTALL_POLICY_FAILURE` (`0x80073CFF`). Recent installers detect the policy before
+touching the package and show the dialog above; older ones fail at `AddPackage` with the raw code.
+The two messages are the same problem.
+
+Where the 0 comes from:
+
+- MDM/Intune policy on an enrolled device (visible under `HKLM\SOFTWARE\Microsoft\PolicyManager\providers\<enrollment-id>\default\Device\ApplicationManagement`)
+- A provisioning package applied at enrollment, or a local/domain GPO
+- `Settings > Privacy & security > For developers` has no toggle for it; it is policy-only
+
+### Check the current state
+
+```powershell
+Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx' |
+  Select-Object AllowAllTrustedApps, AllowDevelopmentWithoutDevLicense
+Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' |
+  Select-Object AllowAllTrustedApps, AllowDevelopmentWithoutDevLicense
+```
+
+Sideloading is blocked only when the value exists under `Policies\Microsoft\Windows\Appx` and is 0.
+
+### Fix (local, Administrator)
+
+```powershell
+$key = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx'
+New-Item -Path $key -Force | Out-Null
+New-ItemProperty -Path $key -Name AllowAllTrustedApps               -PropertyType DWORD -Value 1 -Force | Out-Null
+New-ItemProperty -Path $key -Name AllowDevelopmentWithoutDevLicense -PropertyType DWORD -Value 1 -Force | Out-Null
+gpupdate /target:computer /force
+```
+
+Then run `Claude Setup.exe` again. A successful run logs `Sideloading off by policy: false` and
+continues to the MSIX download.
+
+### If the machine belongs to an organization (MDM-managed)
+
+The value can be re-applied at the next MDM sync, and the correct durable fix is on the
+management side: set **ApplicationManagement/AllowAllTrustedApps = 1** in the Intune
+configuration profile (or the equivalent GPO/ADMX policy). Anthropic documents this in
+["Installation and setup"](https://claude.com/docs/third-party/claude-desktop/installation):
+*"If provisioning the .msix package fails with error 0x80073CFF, check this policy."*
+
+Two alternatives that do not touch the policy:
+
+1. **Microsoft Store**: Claude is published by Anthropic as listing `9P6K58THS811`. Store
+   packages are Microsoft-signed, so `AllowAllTrustedApps = 0` does not block them.
+2. **Ask IT** for an exception or for per-device deployment of the MSIX.
+
+Unenrolling the device from MDM removes the policy, but also removes every other organization
+policy and may cut access to work/school services that require a managed device — do it only if
+the device is yours and you do not need those services, and prefer the IT request above.
 
 ---
 
@@ -198,6 +284,5 @@ If you encounter this error on different Windows versions, please:
 
 ---
 
-**Last Updated:** June 24, 2026  
-**Tested On:** Windows 11 Professional Build 10.0.26200
-```
+**Last Updated:** December 2, 2026  
+**Tested On:** Windows 11 Professional Build 10.0.26200, and Build 10.0.26300 (26H2, MDM-enrolled device)

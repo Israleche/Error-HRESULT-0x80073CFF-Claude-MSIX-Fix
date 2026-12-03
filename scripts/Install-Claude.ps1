@@ -20,15 +20,28 @@ if (-not $isAdmin) {
 # Verify MSIX file exists
 if (-not (Test-Path $MSIXPath)) {
     Write-Host "ERROR: MSIX file not found at: $MSIXPath" -ForegroundColor Red
+    Write-Host "Download Claude Desktop for Windows (x64) from https://claude.ai/download," -ForegroundColor Yellow
+    Write-Host "or run 'Claude Setup.exe' again after this script has fixed the policy." -ForegroundColor Yellow
     exit 1
 }
 
 Write-Host "[1/4] Configuring Group Policy for Development..." -ForegroundColor Yellow
 try {
+    # Developer Mode (non-policy location)
+    New-Item -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -Force | Out-Null
+    New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -Name "AllowDevelopmentWithoutDevLicense" -PropertyType "DWORD" -Value "1" -Force | Out-Null
+    New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -Name "AllowAllTrustedApps" -PropertyType "DWORD" -Value "1" -Force | Out-Null
+
+    # Policy location - this one overrides Developer Mode and is what blocks the install
     New-Item -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx" -Force | Out-Null
     New-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx" -Name "AllowDevelopmentWithoutDevLicense" -PropertyType "DWORD" -Value "1" -Force | Out-Null
     New-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx" -Name "AllowAllTrustedApps" -PropertyType "DWORD" -Value "1" -Force | Out-Null
-    Write-Host "  [OK] Group Policy configured" -ForegroundColor Green
+
+    $policy = Get-ItemProperty "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx"
+    Write-Host "  [OK] Group Policy configured (AllowAllTrustedApps=$($policy.AllowAllTrustedApps), AllowDevelopmentWithoutDevLicense=$($policy.AllowDevelopmentWithoutDevLicense))" -ForegroundColor Green
+
+    # Refresh machine policy so the deployment stack picks the new value up
+    & gpupdate /target:computer /force | Out-Null
 } catch {
     Write-Host "  [FAIL] Failed to configure Group Policy: $_" -ForegroundColor Red
 }
