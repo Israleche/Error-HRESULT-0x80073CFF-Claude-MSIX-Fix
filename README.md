@@ -48,10 +48,11 @@ MSIX package installed successfully
 **Error Message:**
 Installation failed: AddPackage failed: AddPackage failed with HRESULT 0x80073CFF
 
+![Claude Setup dialog: Installation failed - AddPackage failed with HRESULT 0x80073CFF](Error%20Image.png)
 
 **Affected Systems:**
 - Windows 11 Professional
-- Build: 10.0.26200 (Insider Preview)
+- Build: 10.0.26200 (Insider Preview) and 10.0.26300 (26H2, MDM-enrolled)
 - Installation Method: MSIX package
 
 ---
@@ -141,14 +142,21 @@ the device is yours and you do not need those services, and prefer the IT reques
 
 ---
 
-## 🔍 Root Cause Analysis
+## 🔍 Root Cause Analysis (original report)
 
-The error occurs due to a combination of factors:
+The original report attributed the failure to a combination of factors. On the machines
+confirmed since, the deciding one is the policy value described above; the rest only matter
+once it is already 0.
 
-1. **Incomplete Developer Mode Configuration**: While `AllowDevelopmentWithoutDevLicense` was set to 1 in the registry, the Group Policy location (`HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx`) had conflicting values set to 0.
-2. **Corrupted AppX Service State**: The Windows AppX package manager service had cached corrupted state from previous installation attempts.
-3. **Windows Store Cache**: Existing cache interfered with the new installation.
-4. **Windows Insider Build Issues**: Build 26200 has known compatibility issues with MSIX package installations.
+1. **Conflict between Developer Mode and policy**: `AllowDevelopmentWithoutDevLicense` was 1 in
+   `AppModelUnlock`, while `HKLM:\SOFTWARE\Policies\Microsoft\Windows\Appx` had
+   `AllowAllTrustedApps = 0`. The policy wins, so sideloading is blocked.
+2. **AppX service state**: the deployment service can keep a failed deployment context for the
+   same package family; restarting `AppXSvc` and `ClipSVC` after changing the policy clears it.
+3. **Windows Store cache**: `wsreset.exe` is a blunt instrument that helps when the Store cache
+   is the problem, but it does not change the policy check.
+4. **Insider builds**: early 26200 builds had a broken `AddPackage` path that failed even with a
+   valid signature; the policy fix above plus the current installer is what resolved it on 26300.
 
 
 ## ✅ Solution
